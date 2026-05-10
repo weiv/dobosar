@@ -1,0 +1,49 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: dobosar, POSTGRES_PASSWORD: dobosar, POSTGRES_DB: dobosar }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U dobosar" --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - working-directory: backend
+        run: |
+          uv venv
+          . .venv/bin/activate
+          uv pip install -e ".[dev]"
+          ruff check .
+          ruff format --check .
+          mypy src
+          pytest -xvs
+        env:
+          DATABASE_URL: postgresql+asyncpg://dobosar:dobosar@localhost:5432/dobosar
+          REDIS_URL: redis://localhost:6379/0
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - working-directory: frontend
+        run: |
+          npm install
+          npm run lint
+          npm run typecheck
+          npm test

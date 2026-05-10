@@ -1,0 +1,67 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: dobosar
+      POSTGRES_PASSWORD: dobosar
+      POSTGRES_DB: dobosar
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "dobosar"]
+      interval: 5s
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+
+  api:
+    build: { context: ./backend, target: api }
+    environment:
+      DATABASE_URL: postgresql+asyncpg://dobosar:dobosar@postgres:5432/dobosar
+      REDIS_URL: redis://redis:6379/0
+      DEV_AUTH_EMAIL: admin@dobosar.local
+    ports: ["8000:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    volumes: ["./backend/src:/app/src", "./backend/alembic:/app/alembic"]
+
+  worker-ingest:
+    build: { context: ./backend, target: worker-ingest }
+    environment:
+      DATABASE_URL: postgresql+asyncpg://dobosar:dobosar@postgres:5432/dobosar
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    volumes: ["./backend/src:/app/src"]
+
+  worker-render-publish:
+    build: { context: ./backend, target: worker-render-publish }
+    environment:
+      DATABASE_URL: postgresql+asyncpg://dobosar:dobosar@postgres:5432/dobosar
+      REDIS_URL: redis://redis:6379/0
+      BLUESKY_HANDLE: ${BLUESKY_HANDLE:-}
+      BLUESKY_APP_PASSWORD: ${BLUESKY_APP_PASSWORD:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    volumes: ["./backend/src:/app/src"]
+
+  web:
+    build: { context: ./frontend, target: dev }
+    environment:
+      API_URL: http://api:8000
+      DEV_AUTH_EMAIL: admin@dobosar.local
+    ports: ["3000:3000"]
+    depends_on: [api]
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/public:/app/public
+
+volumes:
+  pgdata:
